@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Back shadow page -->
+    <path
+        android:fillColor="#33FFFFFF"
+        android:pathData="M33,24 L67,24 L79,36 L79,82 C79,84.2 77.2,86 75,86 L33,86 C30.8,86 29,84.2 29,82 L29,28 C29,25.8 30.8,24 33,24 Z" />
+
+    <!-- Main crisp document sheet -->
+    <path
+        android:fillColor="#FFF8FAFC"
+        android:pathData="M31,22 L65,22 L77,34 L77,80 C77,82.2 75.2,84 73,84 L31,84 C28.8,84 27,82.2 27,80 L27,26 C27,23.8 28.8,22 31,22 Z" />
+
+    <!-- Folded corner -->
+    <path
+        android:fillColor="#FFCBD5E1"
+        android:pathData="M65,22 L65,32 C65,33.1 65.9,34 67,34 L77,34 Z" />
+
+    <!-- Golden-amber bookmark ribbon -->
+    <path
+        android:fillColor="#FFF59E0B"
+        android:pathData="M37,22 L49,22 L49,54 L43,49 L37,54 Z" />
+
+    <!-- Clean document text lines -->
+    <path
+        android:fillColor="#FF64748B"
+        android:pathData="M35,61 L69,61 L69,64 L35,64 Z" />
+    <path
+        android:fillColor="#FF94A3B8"
+        android:pathData="M35,68 L69,68 L69,71 L35,71 Z" />
+    <path
+        android:fillColor="#FF94A3B8"
+        android:pathData="M35,75 L57,75 L57,78 L35,78 Z" />
+</vector>
