@@ -120,7 +120,7 @@ fun HomeScreen(
             QuickAction("N-up Sheet", "2-16 pages/sheet", Icons.Default.ViewModule, "nup"),
             QuickAction("PDF Tools", "Merge, Split, Lock", Icons.Default.Build, "tools"),
             QuickAction("Scanner & OCR", "Camera to PDF", Icons.Default.DocumentScanner, "scanner"),
-            QuickAction("Converter", "Images/TXT ↔ PDF", Icons.Default.SwapHoriz, "tools"),
+            QuickAction("Converter", "Images/TXT ↔ PDF", Icons.Default.SwapHoriz, "converter"),
             QuickAction("Study Hub", "Notes & Timer", Icons.Default.School, "study"),
             QuickAction("Secure Vault", "PIN & Biometric", Icons.Default.Lock, "vault")
         )

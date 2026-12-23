@@ -181,8 +181,10 @@ fun ReaderScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            tts.stop()
-            tts.shutdown()
+            runCatching {
+                tts.stop()
+                tts.shutdown()
+            }
         }
     }
 

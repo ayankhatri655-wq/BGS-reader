@@ -37,6 +37,7 @@ import androidx.navigation.navArgument
 import com.bgs.reader.data.preferences.SettingsRepository
 import com.bgs.reader.data.preferences.UserSettings
 import com.bgs.reader.engine.PdfBitmapCache
+import com.bgs.reader.ui.screens.ConverterScreen
 import com.bgs.reader.ui.screens.HomeScreen
 import com.bgs.reader.ui.screens.NupScreen
 import com.bgs.reader.ui.screens.ReaderScreen
@@ -101,8 +102,21 @@ class MainActivity : ComponentActivity() {
                         }
                     } else {
                         val navController = rememberNavController()
+                        val encodeUri: (Uri) -> String = { uri ->
+                            android.util.Base64.encodeToString(
+                                uri.toString().toByteArray(Charsets.UTF_8),
+                                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP
+                            )
+                        }
+                        val decodeUri: (String) -> Uri = { encoded ->
+                            val raw = String(
+                                android.util.Base64.decode(encoded, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP),
+                                Charsets.UTF_8
+                            )
+                            Uri.parse(raw)
+                        }
                         val startDest = remember(incomingUri) {
-                            if (incomingUri != null) "reader?uri=${Uri.encode(incomingUri.toString())}" else "home"
+                            if (incomingUri != null) "reader/${encodeUri(incomingUri)}" else "home"
                         }
 
                         NavHost(navController = navController, startDestination = startDest) {
@@ -110,7 +124,7 @@ class MainActivity : ComponentActivity() {
                                 HomeScreen(
                                     recentDocs = recentDocs,
                                     onOpenPdf = { uri ->
-                                        navController.navigate("reader?uri=${Uri.encode(uri.toString())}")
+                                        navController.navigate("reader/${encodeUri(uri)}")
                                     },
                                     onToggleFavourite = { uriStr ->
                                         scope.launch { settingsRepo.toggleFavourite(uriStr) }
@@ -122,11 +136,11 @@ class MainActivity : ComponentActivity() {
                             }
 
                             composable(
-                                route = "reader?uri={uri}",
+                                route = "reader/{uri}",
                                 arguments = listOf(navArgument("uri") { type = NavType.StringType })
                             ) { backStackEntry ->
-                                val uriStr = backStackEntry.arguments?.getString("uri") ?: ""
-                                val uri = Uri.parse(Uri.decode(uriStr))
+                                val encoded = backStackEntry.arguments?.getString("uri") ?: ""
+                                val uri = runCatching { decodeUri(encoded) }.getOrElse { Uri.EMPTY }
                                 ReaderScreen(
                                     pdfUri = uri,
                                     settings = settings,
@@ -152,6 +166,10 @@ class MainActivity : ComponentActivity() {
                                 ToolsScreen(onBack = { navController.popBackStack() })
                             }
 
+                            composable("converter") {
+                                ConverterScreen(onBack = { navController.popBackStack() })
+                            }
+
                             composable("scanner") {
                                 ScannerScreen(onBack = { navController.popBackStack() })
                             }
@@ -170,7 +188,7 @@ class MainActivity : ComponentActivity() {
                                 VaultScreen(
                                     settings = settings,
                                     onOpenPdf = { uri ->
-                                        navController.navigate("reader?uri=${Uri.encode(uri.toString())}")
+                                        navController.navigate("reader/${encodeUri(uri)}")
                                     },
                                     onBack = { navController.popBackStack() }
                                 )

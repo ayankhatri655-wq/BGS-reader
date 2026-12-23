@@ -32,6 +32,8 @@ import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -42,6 +44,9 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 object PdfEngine {
+
+    // PdfRenderer wraps native PDFium which is not thread-safe across concurrent opens/renders.
+    private val rendererMutex = Mutex()
 
     fun getFileName(context: Context, uri: Uri): String {
         if (uri.scheme == "file") {
@@ -104,35 +109,41 @@ object PdfEngine {
         targetWidthPx: Int,
         cache: PdfBitmapCache? = null
     ): Bitmap? = withContext(Dispatchers.IO) {
-        val safeWidth = targetWidthPx.coerceIn(120, 2200)
+        val safeWidth = targetWidthPx.coerceIn(120, 1800)
         val cacheKey = "${file.absolutePath}_${file.lastModified()}_${pageIndex}_$safeWidth"
-        cache?.get(cacheKey)?.let { return@withContext it }
+        cache?.get(cacheKey)?.let { if (!it.isRecycled) return@withContext it }
 
-        val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-        pfd.use { descriptor ->
-            PdfRenderer(descriptor).use { renderer ->
-                if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@withContext null
-                renderer.openPage(pageIndex).use { page ->
-                    val ratio = page.height.toFloat() / max(1, page.width)
-                    val targetHeight = max(1, (safeWidth * ratio).toInt())
-                    val bitmap = Bitmap.createBitmap(safeWidth, targetHeight, Bitmap.Config.ARGB_8888)
-                    val canvas = Canvas(bitmap)
-                    canvas.drawColor(Color.WHITE)
-                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    cache?.put(cacheKey, bitmap)
-                    bitmap
+        rendererMutex.withLock {
+            runCatching {
+                val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                pfd.use { descriptor ->
+                    PdfRenderer(descriptor).use { renderer ->
+                        if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@withContext null
+                        renderer.openPage(pageIndex).use { page ->
+                            val ratio = page.height.toFloat() / max(1, page.width)
+                            val targetHeight = max(1, (safeWidth * ratio).toInt())
+                            val bitmap = Bitmap.createBitmap(safeWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                            val canvas = Canvas(bitmap)
+                            canvas.drawColor(Color.WHITE)
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            cache?.put(cacheKey, bitmap)
+                            bitmap
+                        }
+                    }
                 }
-            }
+            }.getOrNull()
         }
     }
 
     suspend fun getPageCount(file: File, password: String? = null): Int = withContext(Dispatchers.IO) {
-        runCatching {
-            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                PdfRenderer(pfd).use { it.pageCount }
+        rendererMutex.withLock {
+            runCatching {
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                    PdfRenderer(pfd).use { it.pageCount }
+                }
+            }.getOrElse {
+                PDDocument.load(file, password ?: "").use { it.numberOfPages }
             }
-        }.getOrElse {
-            PDDocument.load(file, password ?: "").use { it.numberOfPages }
         }
     }
 
@@ -604,32 +615,34 @@ object PdfEngine {
         outputFile: File,
         jpegQuality: Int = 72
     ) = withContext(Dispatchers.IO) {
-        val pfd = ParcelFileDescriptor.open(inputFile, ParcelFileDescriptor.MODE_READ_ONLY)
-        pfd.use { descriptor ->
-            PdfRenderer(descriptor).use { renderer ->
-                PDDocument().use { outDoc ->
-                    for (i in 0 until renderer.pageCount) {
-                        renderer.openPage(i).use { page ->
-                            val scale = 1.5f
-                            val w = (page.width * scale).toInt().coerceIn(300, 1800)
-                            val h = (page.height * scale).toInt().coerceIn(300, 2500)
-                            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                            Canvas(bmp).drawColor(Color.WHITE)
-                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                            val baos = ByteArrayOutputStream()
-                            bmp.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(25, 95), baos)
-                            bmp.recycle()
-                            val compressedBmp = BitmapFactory.decodeByteArray(baos.toByteArray(), 0, baos.size())
-                            val pdPage = PDPage(PDRectangle(page.width.toFloat(), page.height.toFloat()))
-                            outDoc.addPage(pdPage)
-                            val pdImage = JPEGFactory.createFromImage(outDoc, compressedBmp, jpegQuality / 100f)
-                            compressedBmp.recycle()
-                            PDPageContentStream(outDoc, pdPage).use { cs ->
-                                cs.drawImage(pdImage, 0f, 0f, page.width.toFloat(), page.height.toFloat())
+        rendererMutex.withLock {
+            val pfd = ParcelFileDescriptor.open(inputFile, ParcelFileDescriptor.MODE_READ_ONLY)
+            pfd.use { descriptor ->
+                PdfRenderer(descriptor).use { renderer ->
+                    PDDocument().use { outDoc ->
+                        for (i in 0 until renderer.pageCount) {
+                            renderer.openPage(i).use { page ->
+                                val scale = 1.5f
+                                val w = (page.width * scale).toInt().coerceIn(300, 1800)
+                                val h = (page.height * scale).toInt().coerceIn(300, 2500)
+                                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                Canvas(bmp).drawColor(Color.WHITE)
+                                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                val baos = ByteArrayOutputStream()
+                                bmp.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(25, 95), baos)
+                                bmp.recycle()
+                                val compressedBmp = BitmapFactory.decodeByteArray(baos.toByteArray(), 0, baos.size())
+                                val pdPage = PDPage(PDRectangle(page.width.toFloat(), page.height.toFloat()))
+                                outDoc.addPage(pdPage)
+                                val pdImage = JPEGFactory.createFromImage(outDoc, compressedBmp, jpegQuality / 100f)
+                                compressedBmp.recycle()
+                                PDPageContentStream(outDoc, pdPage).use { cs ->
+                                    cs.drawImage(pdImage, 0f, 0f, page.width.toFloat(), page.height.toFloat())
+                                }
                             }
                         }
+                        outDoc.save(outputFile)
                     }
-                    outDoc.save(outputFile)
                 }
             }
         }
@@ -710,21 +723,23 @@ object PdfEngine {
             else -> "png"
         }
         val outFiles = mutableListOf<File>()
-        ParcelFileDescriptor.open(inputFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                for (i in 0 until renderer.pageCount) {
-                    renderer.openPage(i).use { page ->
-                        val w = (page.width * 2).coerceIn(400, 2000)
-                        val h = (page.height * 2).coerceIn(400, 2800)
-                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                        Canvas(bmp).drawColor(Color.WHITE)
-                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        val file = File(outputDir, "${baseName}_page_${i + 1}.$ext")
-                        FileOutputStream(file).use { fos ->
-                            bmp.compress(format, 90, fos)
+        rendererMutex.withLock {
+            ParcelFileDescriptor.open(inputFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    for (i in 0 until renderer.pageCount) {
+                        renderer.openPage(i).use { page ->
+                            val w = (page.width * 2).coerceIn(400, 1800)
+                            val h = (page.height * 2).coerceIn(400, 2600)
+                            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                            Canvas(bmp).drawColor(Color.WHITE)
+                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            val file = File(outputDir, "${baseName}_page_${i + 1}.$ext")
+                            FileOutputStream(file).use { fos ->
+                                bmp.compress(format, 90, fos)
+                            }
+                            bmp.recycle()
+                            outFiles.add(file)
                         }
-                        bmp.recycle()
-                        outFiles.add(file)
                     }
                 }
             }

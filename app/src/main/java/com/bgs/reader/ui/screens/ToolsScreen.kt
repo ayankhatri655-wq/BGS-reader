@@ -1,6 +1,5 @@
 package com.bgs.reader.ui.screens
 
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,7 +57,6 @@ fun ToolsScreen(onBack: () -> Unit) {
     var watermarkInput by remember { mutableStateOf("CONFIDENTIAL") }
     var batesPrefix by remember { mutableStateOf("BGS-") }
     var pageRangeInput by remember { mutableStateOf("1-2") }
-    var textToPdfInput by remember { mutableStateOf("") }
     var compressQuality by remember { mutableFloatStateOf(70f) }
 
     val saveResultPdf = rememberLauncherForActivityResult(
@@ -85,6 +83,7 @@ fun ToolsScreen(onBack: () -> Unit) {
                 runCatching {
                     val files = uris.mapIndexed { idx, u -> PdfEngine.copyUriToTempFile(context, u, "merge_$idx") }
                     val out = File(context.cacheDir, "bgs_temp/merged_${System.currentTimeMillis()}.pdf")
+                    out.parentFile?.mkdirs()
                     PdfEngine.mergePdfs(files, out)
                     pendingTempFile = out
                 }.onSuccess {
@@ -98,27 +97,6 @@ fun ToolsScreen(onBack: () -> Unit) {
         }
     }
 
-    val imagesToPdfPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            scope.launch {
-                isBusy = true
-                status = "Converting ${uris.size} image(s) to PDF..."
-                runCatching {
-                    val out = File(context.cacheDir, "bgs_temp/img2pdf_${System.currentTimeMillis()}.pdf")
-                    out.parentFile?.mkdirs()
-                    PdfEngine.imagesToPdf(context, uris, out)
-                    pendingTempFile = out
-                }.onSuccess {
-                    status = "Converted! Save your PDF."
-                    saveResultPdf.launch("BGS_Images.pdf")
-                }.onFailure { status = "Failed: ${it.message}" }
-                isBusy = false
-            }
-        }
-    }
-
     var activeSingleOp by remember { mutableStateOf("") }
     val singlePdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -127,6 +105,7 @@ fun ToolsScreen(onBack: () -> Unit) {
                 runCatching {
                     val src = PdfEngine.copyUriToTempFile(context, uri, "tool_src")
                     val out = File(context.cacheDir, "bgs_temp/tool_out_${System.currentTimeMillis()}.pdf")
+                    out.parentFile?.mkdirs()
                     when (activeSingleOp) {
                         "extract" -> {
                             val total = PdfEngine.getPageCount(src)
@@ -139,6 +118,14 @@ fun ToolsScreen(onBack: () -> Unit) {
                             val dir = File(context.getExternalFilesDir(null), "BGS_Splits")
                             val parts = PdfEngine.splitPdf(src, dir, "split_${System.currentTimeMillis()}", 1)
                             status = "Split into ${parts.size} files in ${dir.absolutePath}"
+                        }
+                        "rotate_all" -> {
+                            val total = PdfEngine.getPageCount(src)
+                            val indices = (0 until total).toList()
+                            val rotations = indices.associateWith { 90 }
+                            PdfEngine.extractOrReorderPages(src, out, indices, rotations)
+                            pendingTempFile = out
+                            saveResultPdf.launch("BGS_Rotated.pdf")
                         }
                         "encrypt" -> {
                             PdfEngine.encryptPdf(src, out, passwordInput.ifBlank { "1234" })
@@ -172,16 +159,6 @@ fun ToolsScreen(onBack: () -> Unit) {
                             pendingTempFile = out
                             saveResultPdf.launch("BGS_CleanMeta.pdf")
                         }
-                        "pdf_to_img" -> {
-                            val dir = File(context.getExternalFilesDir(null), "BGS_Images_${System.currentTimeMillis()}")
-                            val imgs = PdfEngine.pdfToImages(src, dir, "page", Bitmap.CompressFormat.PNG)
-                            status = "Exported ${imgs.size} PNGs to ${dir.name}"
-                        }
-                        "pdf_to_html" -> {
-                            val htmlOut = File(context.getExternalFilesDir(null), "BGS_Export_${System.currentTimeMillis()}.html")
-                            PdfEngine.pdfToHtml(src, htmlOut)
-                            status = "Exported HTML to ${htmlOut.name}"
-                        }
                     }
                 }.onFailure { status = "Operation failed: ${it.message}" }
                 isBusy = false
@@ -192,7 +169,7 @@ fun ToolsScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("PDF Organiser, Security & Converter") },
+                title = { Text("PDF Organiser & Security") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -214,7 +191,7 @@ fun ToolsScreen(onBack: () -> Unit) {
                 Text(status, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
             }
 
-            ToolSection("Organise PDFs") {
+            ToolSection("Organise Pages") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { mergePicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.weight(1f)) {
                         Text("Merge PDFs")
@@ -235,8 +212,19 @@ fun ToolsScreen(onBack: () -> Unit) {
                     singleLine = true
                 )
                 Spacer(Modifier.height(6.dp))
-                Button(onClick = { activeSingleOp = "extract"; singlePdfPicker.launch(arrayOf("application/pdf")) }) {
-                    Text("Extract Selected Pages")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { activeSingleOp = "extract"; singlePdfPicker.launch(arrayOf("application/pdf")) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Extract Pages")
+                    }
+                    OutlinedButton(
+                        onClick = { activeSingleOp = "rotate_all"; singlePdfPicker.launch(arrayOf("application/pdf")) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Rotate 90°")
+                    }
                 }
             }
 
@@ -283,48 +271,14 @@ fun ToolsScreen(onBack: () -> Unit) {
                 }
             }
 
-            ToolSection("Compress & Convert") {
+            ToolSection("Compress PDF") {
                 Text("Compression Quality: ${compressQuality.toInt()}%")
                 Slider(value = compressQuality, onValueChange = { compressQuality = it }, valueRange = 25f..95f)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { activeSingleOp = "compress"; singlePdfPicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.weight(1f)) {
-                        Text("Compress PDF")
-                    }
-                    OutlinedButton(onClick = { imagesToPdfPicker.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f)) {
-                        Text("Images → PDF")
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { activeSingleOp = "pdf_to_img"; singlePdfPicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.weight(1f)) {
-                        Text("PDF → PNGs")
-                    }
-                    OutlinedButton(onClick = { activeSingleOp = "pdf_to_html"; singlePdfPicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.weight(1f)) {
-                        Text("PDF → HTML")
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = textToPdfInput,
-                    onValueChange = { textToPdfInput = it },
-                    label = { Text("Quick Text to PDF") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3
-                )
-                Spacer(Modifier.height(6.dp))
                 Button(
-                    onClick = {
-                        scope.launch {
-                            val out = File(context.cacheDir, "bgs_temp/text_${System.currentTimeMillis()}.pdf")
-                            out.parentFile?.mkdirs()
-                            PdfEngine.textToPdf(textToPdfInput, out)
-                            pendingTempFile = out
-                            saveResultPdf.launch("BGS_Text.pdf")
-                        }
-                    },
-                    enabled = textToPdfInput.isNotBlank()
+                    onClick = { activeSingleOp = "compress"; singlePdfPicker.launch(arrayOf("application/pdf")) },
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Convert Text → PDF")
+                    Text("Compress & Save PDF")
                 }
             }
         }
