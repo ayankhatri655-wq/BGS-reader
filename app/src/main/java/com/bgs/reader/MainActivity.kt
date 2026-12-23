@@ -39,10 +39,12 @@ import com.bgs.reader.data.preferences.UserSettings
 import com.bgs.reader.engine.PdfBitmapCache
 import com.bgs.reader.ui.screens.ConverterScreen
 import com.bgs.reader.ui.screens.HomeScreen
+import com.bgs.reader.ui.screens.NotebookScreen
 import com.bgs.reader.ui.screens.NupScreen
 import com.bgs.reader.ui.screens.ReaderScreen
 import com.bgs.reader.ui.screens.ScannerScreen
 import com.bgs.reader.ui.screens.SettingsScreen
+import com.bgs.reader.ui.screens.SplitScreen
 import com.bgs.reader.ui.screens.StudyScreen
 import com.bgs.reader.ui.screens.ToolsScreen
 import com.bgs.reader.ui.screens.VaultScreen
@@ -168,6 +170,18 @@ class MainActivity : ComponentActivity() {
 
                             composable("converter") {
                                 ConverterScreen(onBack = { navController.popBackStack() })
+                            }
+
+                            composable("notebook") {
+                                NotebookScreen(onBack = { navController.popBackStack() })
+                            }
+
+                            composable("split") {
+                                SplitScreen(
+                                    settings = settings,
+                                    bitmapCache = bitmapCache,
+                                    onBack = { navController.popBackStack() }
+                                )
                             }
 
                             composable("scanner") {

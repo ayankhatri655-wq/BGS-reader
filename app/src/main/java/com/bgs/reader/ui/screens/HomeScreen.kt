@@ -28,8 +28,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.InvertColors
@@ -117,7 +119,9 @@ fun HomeScreen(
 
     val quickActions = remember {
         listOf(
+            QuickAction("Notebooks", "Ruled, Grid, Stylus", Icons.Default.Draw, "notebook"),
             QuickAction("N-up Sheet", "2-16 pages/sheet", Icons.Default.ViewModule, "nup"),
+            QuickAction("Split Compare", "Side-by-side PDFs", Icons.Default.Compare, "split"),
             QuickAction("PDF Tools", "Merge, Split, Lock", Icons.Default.Build, "tools"),
             QuickAction("Scanner & OCR", "Camera to PDF", Icons.Default.DocumentScanner, "scanner"),
             QuickAction("Converter", "Images/TXT ↔ PDF", Icons.Default.SwapHoriz, "converter"),
