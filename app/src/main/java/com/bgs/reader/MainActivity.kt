@@ -34,6 +34,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.bgs.updater.AppUpdateManager
+import com.bgs.updater.UpdateConfig
 import com.bgs.reader.data.preferences.SettingsRepository
 import com.bgs.reader.data.preferences.UserSettings
 import com.bgs.reader.engine.PdfBitmapCache
@@ -59,6 +61,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        AppUpdateManager.checkOnFreshLaunch(
+            this,
+            this,
+            UpdateConfig("ayankhatri655-wq", "BGS-reader", "BGS Reader")
+        )
         settingsRepo = SettingsRepository(applicationContext)
         bitmapCache = PdfBitmapCache(applicationContext)
 
